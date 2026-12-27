@@ -114,7 +114,19 @@ int resign_file(NSString *filePath, NSString *identifier, bool preserveMetadata)
 		SecStaticCodeRef code;
 		status = SecStaticCodeCreateWithPathAndAttributes((__bridge CFURLRef)[NSURL fileURLWithPath:filePath], kSecCSDefaultFlags, NULL, &code);
 		if (status == 0) {
-			status = SecCodeSignerAddSignatureWithErrors(signerRef, code, kSecCSDefaultFlags, NULL);
+			CFErrorRef signingError = NULL;
+			status = SecCodeSignerAddSignatureWithErrors(signerRef, code, kSecCSDefaultFlags, &signingError);
+			// 输出实际错误，保留原来的失败返回值，不改变签名选项或校验。
+			if (status != 0) {
+				CFStringRef message = SecCopyErrorMessageString(status, NULL);
+				printf("SecCodeSignerAddSignatureWithErrors failed: %s (%d), file: %s, detail: %s\n",
+					message ? [(__bridge NSString *)message UTF8String] : "unknown",
+					(int)status, filePath.fileSystemRepresentation,
+					signingError ? [((__bridge NSError *)signingError).description UTF8String] : "none");
+				fflush(stdout);
+				if (message) CFRelease(message);
+			}
+			if (signingError) CFRelease(signingError);
 			if (status == 0) {
 				CFDictionaryRef newSigningInformation;
 				// Difference from codesign: added kSecCSSigningInformation, kSecCSRequirementInformation, kSecCSInternalInformation
