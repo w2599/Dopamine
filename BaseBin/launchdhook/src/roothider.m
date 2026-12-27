@@ -30,6 +30,7 @@ mach_port_t gJBServerAlternativePort = MACH_PORT_NULL;
 
 extern void roothider_launchd_postinit(bool);
 extern mach_port_t startAlternativeJBServer(void(^message_handler)(xpc_object_t));
+extern void prepare_app_compatibility_visibility(void);
 
 #define POSIX_SPAWN_PROC_TYPE_DRIVER 0x700
 extern int posix_spawnattr_getprocesstype_np(const posix_spawnattr_t *__restrict, int *__restrict) __API_AVAILABLE(macos(10.8), ios(6.0));
@@ -121,6 +122,7 @@ void roothide_launchd_postinit(bool firstLoad)
 
 		//new "real path"
 		asprintf(&HOOK_DYLIB_PATH, "/usr/lib/systemhook-%016llX.dylib", jbinfo(jbrand));
+		prepare_app_compatibility_visibility();
 	}
 
 	if (__builtin_available(iOS 16.0, *))

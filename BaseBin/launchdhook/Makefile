@@ -13,7 +13,9 @@ sign: $(TARGET)
 	@ldid -Cadhoc -S $^
 
 $(TARGET): $(wildcard src/*.m src/*.c src/jbserver/*.c ../systemhook/src/common/*.[cSm] ../systemhook/src/envbuf.c ../_external/modules/litehook/src/*.c)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter-out %.h,$^)
+
+$(TARGET): ../appcompat/Policy.h ../appcompat/Marker.h ../appcompat/SwiftLaunch.h ../appcompat/EarlyBinding.h
 
 $(TARGET): ../systemhook/src/roothider_common.c
 

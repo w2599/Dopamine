@@ -21,6 +21,7 @@ int setBasebinDependency(bool present);
 
 bool dyld_patch_enabled();
 bool process_force_dyld_patch(const char* path, const char** argv);
+bool app_compatibility_needs_dyld(const char *path);
 int roothide_config_set_spinlock_fix(bool enabled);
 
 int wait_for_exit(pid_t pid);

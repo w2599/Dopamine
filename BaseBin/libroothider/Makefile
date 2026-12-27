@@ -11,10 +11,10 @@ SOURCES := $(wildcard src/*.c src/*.cpp src/*.m src/*.S)
 sign: $(TARGET).dylib
 	@ldid -Cadhoc -S $<
 
-$(TARGET).dylib: $(SOURCES)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+$(TARGET).dylib: $(SOURCES) ../appcompat/Policy.h ../appcompat/Marker.h ../appcompat/SwiftLaunch.h ../appcompat/EarlyBinding.h
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter-out %.h,$^)
 
-$(TARGET)-stub.dylib: $(SOURCES)
+$(TARGET)-stub.dylib: $(SOURCES) ../appcompat/Policy.h ../appcompat/Marker.h ../appcompat/SwiftLaunch.h ../appcompat/EarlyBinding.h
 	$(CC) $(CFLAGS) $(SOURCES) $(filter-out -ljailbreak,$(LDFLAGS)) -Wl,-undefined,dynamic_lookup -o $(TARGET)-stub.dylib
 
 clean:

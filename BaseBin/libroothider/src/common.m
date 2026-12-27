@@ -207,6 +207,11 @@ bool process_force_dyld_patch(const char* path, const char** argv)
     
     if(__builtin_available(iOS 16.0, *))
     {
+        // 全局开关关闭时，标记应用仍需进入已安装的早期兼容加载器。
+        int savedError = errno;
+        bool compatibility = app_compatibility_needs_dyld(path);
+        errno = savedError;
+        if (compatibility) return true;
         bool is_stock_binary = string_has_prefix(path, "/System/") || string_has_prefix(path, "/private/preboot/");
         if(is_stock_binary && string_has_suffix(path, "/com.apple.WebKit.WebContent")) {
             return true;

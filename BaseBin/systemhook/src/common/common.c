@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <dlfcn.h>
 #include "envbuf.h"
+#include "../../../appcompat/SwiftLaunch.h"
+#include "../../../appcompat/EarlyBinding.h"
 #include "private.h"
 #include <libjailbreak/jbclient_xpc.h>
 #include <libjailbreak/jbserver_domains.h>
@@ -124,6 +126,34 @@ static kSpawnConfig spawn_config_for_executable(const char* path, char *const ar
 kSpawnConfig roothide_spawn_config_for_executable(const char* path, char *const argv[restrict])
 {
 	return spawn_config_for_executable(path, argv);
+}
+
+// 查询系统实际提供的库，保留原生依赖。
+static bool compat_native_library_available(const char *path)
+{
+    return _dyld_shared_cache_contains_path(path) || !access(path, F_OK);
+}
+
+// 已标记应用和它的通知服务各自核对启动依赖。
+static bool use_swift16_early_binding(const char *path, const char **env, DOCompatPlan **output)
+{
+	if (!DOCompatRuntimeSupported()) return false;
+	if (getpid() != 1 || (!string_has_prefix(path, "/private/var/containers/Bundle/Application/") &&
+	    !string_has_prefix(path, "/var/containers/Bundle/Application/"))) return false;
+	if (envbuf_getenv(env, DO_COMPAT_EARLY_EXEC)) return false;
+	const char *disabled = envbuf_getenv(env, "DISABLE_TWEAKS");
+	if (disabled && !strcmp(disabled, "1")) return false;
+	const char *targetsPath = JBROOT_PATH(DO_COMPAT_TARGETS);
+	if (!targetsPath || access(targetsPath, R_OK) || access(JBROOT_PATH(DO_COMPAT_PACKAGE), F_OK) ||
+	    !access(JBROOT_PATH("/basebin/.safe_mode"), F_OK)) return false;
+
+	DOCompatSelection selection;
+	if (!DOCompatMarkedExecutable(path, targetsPath, JBROOT_PATH(DO_COMPAT_PLANS), &selection)) return false;
+
+	const char *directory = JBROOT_PATH(DO_SWIFT16_DIR);
+	if (!directory || !DOCompatSameDirectory(directory, DO_SWIFT16_VISIBLE)) return false;
+	*output = calloc(1, sizeof(**output));
+	return *output && DOCompatReadPlan(directory, 0, compat_native_library_available, &selection, *output);
 }
 
 // 1. Ensure the binary about to be spawned and all of it's dependencies are trust cached
@@ -290,7 +320,16 @@ static int spawn_exec_hook_common(bool isExec,
 
 	pid_t childPid = -1;
 
-	if ((shouldInsertJBEnv && JBEnvAlreadyInsertedCount == 1) || (!shouldInsertJBEnv && JBEnvAlreadyInsertedCount == 0 && !hasSafeModeVariable)) {
+	int beforeLookup = errno;
+	bool swift16 = false;
+	DOCompatPlan *compatPlan = NULL;
+	if (__builtin_available(iOS 16.0, *)) {
+		if (shouldInsertJBEnv && !hasSafeModeVariable && getpid() == 1) {
+			swift16 = use_swift16_early_binding(path, (const char **)envp, &compatPlan);
+		}
+	}
+	errno = beforeLookup;
+	if ((shouldInsertJBEnv && JBEnvAlreadyInsertedCount == 1 && !swift16) || (!shouldInsertJBEnv && JBEnvAlreadyInsertedCount == 0 && !hasSafeModeVariable)) {
 		// we're already good, just call orig
 		r = orig(&childPid, envp);
 		spawnError = errno;
@@ -299,6 +338,13 @@ static int spawn_exec_hook_common(bool isExec,
 		// the state we want to be in is not the state we are in right now
 
 		char **envc = envbuf_mutcopy((const char **)envp);
+
+		// 将已核对的执行路径传给早期入口，子进程路径不符时不启用兼容。
+		if (swift16) {
+			envbuf_setenv(&envc, DO_COMPAT_EARLY_EXEC, path);
+			envbuf_setenv(&envc, DO_COMPAT_ROUTES_ENV, compatPlan->text);
+			envbuf_setenv(&envc, DO_COMPAT_INSERTS_ENV, compatPlan->routes.inserts);
+		}
 
 		if (shouldInsertJBEnv) {
 			if (!systemHookAlreadyInserted) {
@@ -342,11 +388,24 @@ static int spawn_exec_hook_common(bool isExec,
 			envbuf_unsetenv(&envc, "_MSSafeMode");
 		}
 
+		// 按同一版本快照加载提供库，保留调用方已有的插入项。
+		if (swift16) {
+			const char *inserts = envbuf_getenv((const char **)envc, "DYLD_INSERT_LIBRARIES");
+			char libraries[strlen(compatPlan->routes.inserts) + 1 + (inserts ? strlen(inserts) + 1 : 0)];
+			strcpy(libraries, compatPlan->routes.inserts);
+			if (inserts && inserts[0]) {
+				strcat(libraries, ":");
+				strcat(libraries, inserts);
+			}
+			envbuf_setenv(&envc, "DYLD_INSERT_LIBRARIES", libraries);
+		}
 		r = orig(&childPid, envc);
 		spawnError = errno;
 
 		envbuf_free(envc);
 	}
+
+	free(compatPlan);
 
 	// 无论启动是否成功，都还原调用者的 persona 和临时挂起标志。
 	if (memlimitActiveOrig != -1) {

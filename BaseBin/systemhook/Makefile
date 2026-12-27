@@ -6,6 +6,9 @@ LDFLAGS = -dynamiclib
 
 all: roothider_inline.o $(TARGET) sign
 
+# 标记协议变更后，即使源文件没变也要重新链接。
+$(TARGET): ../appcompat/Policy.h ../appcompat/Marker.h ../appcompat/SwiftLaunch.h ../appcompat/EarlyBinding.h
+
 roothider_inline.o: src/roothider_inline.x
 	@$(CC) -nostdlib -I../.include -isysroot $(shell xcrun --sdk iphoneos --show-sdk-path) \
 	 -arch arm64 -arch arm64e -miphoneos-version-min=15.0 -Wno-deprecated-declarations \
@@ -26,7 +29,7 @@ sign: $(TARGET)
 	@ldid -Cadhoc -S $^
 
 $(TARGET): $(wildcard src/*.[cSm] src/common/*.[cSm] ../libjailbreak/src/jbclient_*.c ../libjailbreak/src/inline_svc.[cS] ../libjailbreak/src/hookd.c ../_external/modules/litehook/src/*.c)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(filter-out %.h,$^)
 
 $(TARGET): ../libroothider/src/jailbreakd.c ../libroothider/src/_configuration.c roothider_inline.o
 
