@@ -14,6 +14,9 @@ libjailbreak/libjailbreak.dylib.dSYM
 launchdhook/launchdhook.dylib
 dyldhook/dyldhook_merge.*.dylib
 systemhook/systemhook.dylib
+appcompat/appcompat.dylib
+appcompat/*.o
+appcompat/Swift16/.build/
 watchdoghook/watchdoghook.dylib
 forkfix/forkfix.dylib
 
