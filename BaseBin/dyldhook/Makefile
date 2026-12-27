@@ -2,7 +2,7 @@ CC = clang
 
 CFLAGS = -I../.include -isysroot $(shell xcrun --sdk iphoneos --show-sdk-path) -miphoneos-version-min=15.0 -Wno-deprecated-declarations -fno-stack-check -D_FORTIFY_SOURCE=0 -O2
 LDFLAGS = -shared -Xlinker -add_split_seg_info
-FILES = $(wildcard src/*.c src/*.S ../libjailbreak/src/jbclient_mach.c)
+FILES = ../../tests/dyldhook-layout.py ../appcompat/EarlyBinding.h $(wildcard src/*.c src/*.S ../libjailbreak/src/jbclient_mach.c)
 FILES_IOS15 = $(wildcard src/generated/ios15/*.c)
 FILES_IOS16-17 = $(wildcard src/generated/ios16-17/*.c)
 FILES_IOS18+ = $(wildcard src/generated/ios18+/*.c)
@@ -17,35 +17,36 @@ define CHECK_SELF_CONTAINED
 		exit 1; \
 	fi
 	@echo "PASS: $(1) is self-contained"
+	@python3 ../../tests/dyldhook-layout.py $(1)
 endef
 
 dyldhook_merge.arm64e.iOS18+.dylib: $(FILES) $(FILES_IOS18+)
-	$(CC) -arch arm64e $(CFLAGS) -DIOS=18 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64e $(CFLAGS) -DIOS=18 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
 dyldhook_merge.arm64.iOS18+.dylib: $(FILES) $(FILES_IOS18+)
-	$(CC) -arch arm64 $(CFLAGS) -DIOS=18 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64 $(CFLAGS) -DIOS=18 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
 dyldhook_merge.arm64e.iOS16-17.dylib: $(FILES) $(FILES_IOS16-17)
-	$(CC) -arch arm64e $(CFLAGS) -DIOS=16 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64e $(CFLAGS) -DIOS=16 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
 dyldhook_merge.arm64.iOS16-17.dylib: $(FILES) $(FILES_IOS16-17)
-	$(CC) -arch arm64 $(CFLAGS) -DIOS=16 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64 $(CFLAGS) -DIOS=16 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
 dyldhook_merge.arm64e.iOS15.dylib: $(FILES) $(FILES_IOS15)
-	$(CC) -arch arm64e $(CFLAGS) -DIOS=15 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64e $(CFLAGS) -DIOS=15 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
 dyldhook_merge.arm64.iOS15.dylib: $(FILES) $(FILES_IOS15)
-	$(CC) -arch arm64 $(CFLAGS) -DIOS=15 $(LDFLAGS) -o $@ $^
+	$(CC) -arch arm64 $(CFLAGS) -DIOS=15 $(LDFLAGS) -o $@ $(filter-out %.h %.py,$^)
 	@ldid -Cadhoc -S $@
 	$(call CHECK_SELF_CONTAINED,$@)
 
