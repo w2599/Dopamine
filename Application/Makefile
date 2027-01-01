@@ -38,6 +38,7 @@ endif
 
 
 clean:
+	rm -rf *.ipa *.tipa
 	make -C Dopamine/Exploits/palera1n clean
 	rm -rf build Payload Dopamine.ipa Dopamine.tipa
 

@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <libgen.h>
 #include <sys/stat.h>
 #include <mach-o/dyld.h>
@@ -19,22 +21,36 @@ extern CS_DecodedBlob *csd_superblob_find_best_code_directory(CS_DecodedSuperBlo
 extern bool code_directory_calculate_page_hash(CS_CodeDirectory *codeDir, MachO *macho, int slot, uint8_t *pageHashOut);
 extern bool csd_superblob_is_adhoc_signed(CS_DecodedSuperBlob *superblob);
 
-/* 
-if here are any unclosed file descriptors before the Dopamine process ends, 
+#ifndef O_CLOFORK
+#define O_CLOFORK 0x08000000 // kernel-private in the SDK, but open() honors it since xnu-8019 (iOS 15)
+#endif
+
+/*
+1: if here are any unclosed file descriptors before the Dopamine process ends,
 	the "attempt to map verified executable page" panic may occur.
+2: if the file descriptor is inherited by a child that another thread is spawning at the same time (e.g. in launchd),
+	the last close is deferred to the child's fdt_exec, which may come after the file has been mapped as verified code,
+	and the same panic may occur. so it must be opened with O_CLOFORK (O_CLOEXEC covers POSIX_SPAWN_SETEXEC/execve).
 */
 Fat* fat_init_for_writing(const char *filePath)
 {
-	//make sure the file already exists, otherwise choma will create a new file
-	if(access(filePath, W_OK) != 0) {
-		JBLogError("Error: file is not writable: %s\n", filePath);
+	//no O_CREAT: make sure the file already exists, otherwise a new file will be created
+	int fd = open(filePath, O_RDWR | O_CLOFORK | O_CLOEXEC);
+	if(fd < 0) {
+		JBLogError("Error: failed to open file for writing: %s (%d)\n", filePath, errno);
 		return NULL;
 	}
 
-    MemoryStream *stream = file_stream_init_from_path(filePath, 0, FILE_STREAM_SIZE_AUTO, FILE_STREAM_FLAG_WRITABLE);
-    if(!stream) return NULL;
+	MemoryStream *stream = file_stream_init_from_file_descriptor_nodup(fd, 0, FILE_STREAM_SIZE_AUTO, FILE_STREAM_FLAG_WRITABLE);
+	if(!stream) {
+		close(fd);
+		return NULL;
+	}
+	stream->flags |= MEMORY_STREAM_FLAG_OWNS_DATA;
 
-	return fat_init_from_memory_stream(stream);
+	Fat* fat = fat_init_from_memory_stream(stream);
+	if(!fat) memory_stream_free(stream); //the fat does not own the stream on failure, close the fd here
+	return fat;
 }
 
 int calc_cdhash(uint8_t *cdBlob, size_t cdBlobSize, uint8_t hashtype, void *cdhashOut)
@@ -297,6 +313,13 @@ int ensure_randomized_cdhash_for_slice(const char* inputPath, uint64_t offset, v
 	csd_superblob_free(decodedSuperblob);
 
 	free(superblob);
+
+	// flush dirty pages before the cdhash goes into the trustcache,
+	// so nothing is left to write back once the file is mapped as verified code
+	if(retval==0 && fsync(((FileStreamContext *)fat->stream->context)->fd) != 0) {
+		JBLogError("Error: failed to fsync: %s (%d)\n", inputPath, errno);
+		retval = -1;
+	}
 
 	fat_free(fat); //will release MemoryStream and MachO(s)
 
